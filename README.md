@@ -9,6 +9,15 @@
 
 > 说明：文中路径里的用户名已用 `<user>` 代替，其余信息（日志、目录、错误码）保持原样。
 
+> **状态：上游已修复，不需要提 PR。**
+> 同一个问题就是 [issue #7768](https://github.com/Niko1221/Strata/issues/7768)
+> 「[GUI] Windows redirected AppData\Roaming is incorrectly detected as a sandbox」，
+> 已由 commit `ccea116`（*host: a redirected AppData\Roaming is the account's own folder, not a sandbox (#7768)*）
+> 修好，并随 **v0.2.29**（2026-12-08）发布。**只有 0.2.28 及更早的安装包会中招** —— 那正是本次排查的版本。
+>
+> - 能升级：直接用 `Strata-0.2.29-windows-x64-setup.exe` 覆盖安装（安装器会替换掉本仓的补丁），无需 PR。
+> - 不能升级（离线/锁定版本）：用本仓的补丁做热修。
+
 ---
 
 ## 1. 现象
@@ -114,7 +123,10 @@ Copy-Item .\code\after\sandbox-layout.mjs D:\Strata\host\server\sandbox-layout.m
 
 注意：这是对**已安装程序**的本地热修，**应用自动更新或重装会覆盖它**，问题会重现。
 
-## 7. 给上游的建议
+## 7. 给上游的建议（0.2.29 已实现前两条，此处留档）
+
+> 0.2.29 的 `windowsKnownFolders()` 已经实现第 1、2 条；第 3 条（弹窗文案区分「被杀软拦截」与「自检拒绝启动」）
+> 仍然值得改，否则用户会被引向重装这条无效路径。
 
 - `realProfile()` 的 Roaming / Local AppData 改为取自系统已知文件夹（User Shell Folders），
   而不是 `%USERPROFILE%\AppData\*`；`isRelocated()` 必须使用**同一来源**进行比较。
