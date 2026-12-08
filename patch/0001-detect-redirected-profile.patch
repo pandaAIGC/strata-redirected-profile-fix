@@ -1,0 +1,58 @@
+diff --git a/host/server/sandbox-layout.mjs b/host/server/sandbox-layout.mjs
+index bdd8d42..c8ffb4a 100644
+--- a/host/server/sandbox-layout.mjs
++++ b/host/server/sandbox-layout.mjs
+@@ -12,17 +12,42 @@
+  * every module read the same answer; and the start is REFUSED when any folder, pinned or derived, would still be inside the real profile's Strata folders.
+  * A normal start (nothing relocated) is not touched, and neither is a relocated one whose folders are already elsewhere.
+  */
++import { execFileSync } from 'node:child_process';
+ import { homedir, userInfo } from 'node:os';
+ import { win32, posix } from 'node:path';
+ import { documentsFolder } from './model-directory-default.mjs';
++import { utf8Script } from './powershell-utf8.mjs';
+ 
+ const TRUE = new Set(['1', 'true', 'yes', 'on']);
+ 
++/**
++ * The account's Roaming and Local AppData folders as Windows itself names them (User Shell Folders), so a profile whose folders were
++ * moved off the system drive is read as the real profile instead of as a sandbox. <home>/AppData/* is the fallback; read once per process.
++ */
++let shellFolders;
++function windowsShellFolders() {
++  if (!shellFolders) {
++    const answer = { roaming: null, local: null };
++    try {
++      const script = utf8Script("[Environment]::GetFolderPath('ApplicationData'); [Environment]::GetFolderPath('LocalApplicationData')");
++      const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', timeout: 8000, windowsHide: true }).trim();
++      const [roaming, local] = out.split(/\r?\n/).map(line => line.trim());
++      if (roaming && win32.isAbsolute(roaming)) answer.roaming = roaming;
++      if (local && win32.isAbsolute(local)) answer.local = local;
++    } catch { /* no answer: the standard layout is the best guess */ }
++    shellFolders = answer;
++  }
++  return shellFolders;
++}
++
+ /** The account's real home and the Strata folders in it, from the system's own answer (os.userInfo), not from the environment. */
+ export function realProfile({ platform = process.platform, home = (() => { try { return userInfo().homedir; } catch { return homedir(); } })(), documents } = {}) {
+   const p = platform === 'win32' ? win32 : posix;
+   const folders = [p.join(home, '.strata')];
+-  if (platform === 'win32') folders.push(p.join(home, 'AppData', 'Local', 'Strata'), p.join(home, 'AppData', 'Roaming', 'Strata'));
++  if (platform === 'win32') {
++    const shell = windowsShellFolders();
++    folders.push(p.join(shell.local ?? p.join(home, 'AppData', 'Local'), 'Strata'), p.join(shell.roaming ?? p.join(home, 'AppData', 'Roaming'), 'Strata'));
++  }
+   else if (platform === 'darwin') folders.push(p.join(home, 'Library', 'Application Support', 'Strata'));
+   else folders.push(p.join(home, '.local', 'share', 'strata'), p.join(home, '.config', 'strata'));
+   const standard = p.join(home, 'Documents');
+@@ -48,7 +73,8 @@ export function isRelocated(env, real) {
+   const p = real.platform === 'win32' ? win32 : posix;
+   const differs = (value, expected) => !!value && norm(real.platform, value) !== norm(real.platform, expected);
+   if (real.platform === 'win32') {
+-    return differs(env.LOCALAPPDATA, p.join(real.home, 'AppData', 'Local')) || differs(env.APPDATA, p.join(real.home, 'AppData', 'Roaming')) || differs(env.USERPROFILE, real.home);
++    const shell = windowsShellFolders();
++    return differs(env.LOCALAPPDATA, shell.local ?? p.join(real.home, 'AppData', 'Local')) || differs(env.APPDATA, shell.roaming ?? p.join(real.home, 'AppData', 'Roaming')) || differs(env.USERPROFILE, real.home);
+   }
+   return differs(env.HOME, real.home) || differs(env.XDG_DATA_HOME, p.join(real.home, '.local', 'share')) || differs(env.XDG_CONFIG_HOME, p.join(real.home, '.config'));
+ }
